@@ -13,6 +13,7 @@ modified: 2026-09-19 17:02
 
 - **New notes** get both `created` and `modified`, set to the current time.
 - **Edited notes** get `modified` updated once you stop typing for 5 seconds, so the file isn't rewritten under the cursor on every keystroke. A missing `created` is filled in at the same time, from the file system's created time. An existing `created` is never changed.
+- **Only your own edits count**: `modified` is only updated for notes you changed in the editor. When a note changes on disk without that, it is left alone. That covers notes written by a sync tool such as Self-hosted LiveSync or Obsidian Sync, by another device, or by another plugin. Without this, each device would stamp every note it received and sync the new stamp back, so two devices could make conflicting copies of a note where only `modified` differs.
 - **Arriving files**: writes in the first 2 seconds after a file appears (such as a copy finishing) don't count as edits.
 - **Templates**: notes inside the core Templates plugin's folder are left alone, so their stamps don't leak into notes made from them.
 - **Ignored files**: `CLAUDE.md`, `AGENTS.md` and `README.md` are left alone by default. See [Settings](#settings).

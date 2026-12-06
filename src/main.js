@@ -4,8 +4,10 @@ const {
   PluginSettingTab,
   Setting,
   TFile,
+  editorInfoField,
   moment,
 } = require("obsidian");
+const { EditorView } = require("@codemirror/view");
 
 const CREATED = "created";
 const MODIFIED = "modified";
@@ -29,6 +31,10 @@ module.exports = class Dated extends Plugin {
     this.timers = new Map();
     this.arrivals = new Map();
     this.writing = new Set();
+    // Paths of notes edited in an editor since they were last stamped. A
+    // "modify" only counts as an edit for these, so writes from sync tools,
+    // other devices or other plugins don't touch `modified`.
+    this.edited = new Set();
     this.register(() => this.timers.forEach(clearTimeout));
 
     this.addCommand({
@@ -42,6 +48,14 @@ module.exports = class Dated extends Plugin {
       },
     });
 
+    this.registerEditorExtension(
+      EditorView.updateListener.of((update) => {
+        if (!update.transactions.some(isEdit)) return;
+        const file = update.state.field(editorInfoField, false)?.file;
+        if (file) this.edited.add(file.path);
+      })
+    );
+
     // Vault fires "create" for every existing file while indexing at startup;
     // only listen once that's done so we stamp genuinely new files.
     this.app.workspace.onLayoutReady(() => {
@@ -53,8 +67,14 @@ module.exports = class Dated extends Plugin {
         })
       );
       this.registerEvent(
+        this.app.vault.on("rename", (file, oldPath) => {
+          if (this.edited.delete(oldPath)) this.edited.add(file.path);
+        })
+      );
+      this.registerEvent(
         this.app.vault.on("modify", (file) => {
           if (!this.tracked(file) || this.writing.has(file.path)) return;
+          if (!this.edited.has(file.path)) return;
           if (Date.now() - (this.arrivals.get(file.path) ?? 0) < ARRIVAL_MS) return;
           this.arrivals.delete(file.path);
           clearTimeout(this.timers.get(file.path));
@@ -62,6 +82,7 @@ module.exports = class Dated extends Plugin {
             file.path,
             setTimeout(() => {
               this.timers.delete(file.path);
+              this.edited.delete(file.path);
               const now = moment().format(FORMAT);
               // Our own write fires "modify" again; the values then match,
               // so this is a no-op and doesn't loop.
@@ -144,6 +165,13 @@ class DatedSettingTab extends PluginSettingTab {
         );
       });
   }
+}
+
+// A change made in the editor, as opposed to Obsidian reloading the note
+// because the file changed on disk: it applies that as a transaction with the
+// "set" user event, the same check its own editor extensions use.
+function isEdit(tr) {
+  return tr.docChanged && !tr.isUserEvent("set");
 }
 
 function ignores(pattern, file) {
